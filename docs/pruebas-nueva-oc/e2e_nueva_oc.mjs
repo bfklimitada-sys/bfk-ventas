@@ -332,6 +332,28 @@ const sinDesborde = (p) => p.evaluate(() => { const d = document.querySelector('
   await ctx.close();
 }
 
+// ═════ 7. OC ya registrada sin cotización vinculada (01/12/2026): «Registrar compra» sugiere la cotización y la vincula ═════
+{
+  const { p, ctx, errs, b, d0 } = await preparar({ usuario: "u1" });
+  // La OC 2005-105-SE26 (ya registrada, sin compra) es del mismo comprador y monto que la cotización «a».
+  Object.assign(ocDe(b, "2005-105-SE26"), { cliente: "HOSPITAL FICTICIO", rut_cliente: "61602123-4", monto_total: 2380000, vendedor_id: "v1" });
+  await p.reload(); await espera(p, 2500);
+  await p.locator('[data-nav="compras"]').first().click(); await espera(p, 900);
+  await p.locator('[data-oc="2005-105-SE26"] > div').first().click(); await espera(p, 1300);
+  await p.getByRole("button", { name: /Registrar compra/ }).first().click(); await espera(p, 2500);
+  const m = modal(p);
+  ok("R01_sin_vinculo_sugiere_cotizacion", (await m.locator("[data-sugerir-cotizacion]").count()) === 1 && (await m.locator('[data-sugerencia="a"]').count()) === 1);
+  await m.locator('[data-usar-cotizacion="a"]').click(); await espera(p, 1200);
+  const n = b.escr.length;
+  await m.locator("[data-vincular-y-comprar]").click(); await espera(p, 2500);
+  const c = b.db.cotizaciones.find((x) => x.id === "a");
+  ok("R02_vincula_y_queda_adjudicada_sin_cambiar_precios", c.oc_codigo === "2005-105-SE26" && c.estado === "adjudicada" && fotoCot(b.db, "a") === fotoCot(d0, "a")
+    && escrDesde(b, n, (w) => w.tabla === "cz_guardar_cotizacion_v2").length === 1);
+  ok("R03_sigue_con_la_compra_desde_la_cotizacion", (await m.locator("[data-compra-cotizacion]").count()) === 1 && comprasDe(b, ocDe(b, "2005-105-SE26")).length === 0);
+  ok("R04_sin_errores", !errs.length, errs);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\nRESUMEN e2e Nueva OC: ${nOk} OK, ${F.length} FALLA(S)`);
 process.exit(F.length ? 1 : 0);

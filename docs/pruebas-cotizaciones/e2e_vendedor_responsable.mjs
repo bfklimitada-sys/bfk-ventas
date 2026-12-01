@@ -155,6 +155,24 @@ const texto = async (p) => (await p.locator("body").innerText()).replace(/\s+/g,
   await ctx.close();
 }
 
+// ═════ D. OC ganada ya registrada (01/12/2026): la cotización la sugiere y se vincula con un toque ═════
+{
+  // 2005-105-SE26 (datos_oc): RUT 69.105.000-5, monto 1.240.000, mismo comprador (código 2005) que la cotización.
+  const { p, ctx, M, errs } = await preparar({ usuario: "u1", cots: [COT("c-gan", "2005-300-COT26", "presentada", CATALOGO[0], { rut: "69.105.000-5", total: 1240000 }),
+    COT("c-otra", "7777-7-COT26", "presentada", CATALOGO[0], { rut: "99.999.999-9", total: 10 })] });
+  await irCotizaciones(p, false); await abrirCot(p, "2005-300-COT26"); await tab(p, "eett"); await espera(p, 1500);
+  ok("D01_sugiere_oc_registrada", (await H(p).locator('[data-oc-sugerida="2005-105-SE26"]').count()) === 1, await H(p).innerText().catch(() => ""));
+  const n = guardados(M).length;
+  await H(p).locator('[data-vincular-oc="2005-105-SE26"]').click(); await espera(p, 2000);
+  const c = M.cots.get("c-gan");
+  ok("D02_vinculada_y_adjudicada_con_un_toque", c.estado === "adjudicada" && c.oc_codigo === "2005-105-SE26" && guardados(M).length === n + 1);
+  ok("D03_sugerencias_se_ocultan", (await H(p).locator("[data-oc-sugerida]").count()) === 0);
+  await cerrar(p); await abrirCot(p, "7777-7-COT26"); await tab(p, "eett"); await espera(p, 1500);
+  ok("D04_sin_coincidencias_no_sugiere", (await H(p).locator("[data-oc-sugerida]").count()) === 0 && (await H(p).locator("[data-sin-ocs-sugeridas]").count()) === 1);
+  ok("D05_sin_errores_js", errs.length === 0, errs);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`RESUMEN e2e vendedor responsable: ${nOk} OK, ${F.length} FALLA(S)`);
 process.exit(F.length ? 1 : 0);

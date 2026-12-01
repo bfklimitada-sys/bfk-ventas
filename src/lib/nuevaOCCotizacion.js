@@ -60,6 +60,13 @@ export function puntuar(ocMP, cot, items = null) {
   if (numero && normalCodigo(cot?.oc_codigo) === numero) { puntaje += 200; motivos.push("Ya vinculada a esta OC en Cotizaciones"); }
   const lic = normalCodigo(ocMP?.codigo_licitacion);
   if (lic && normalCodigo(cot?.id_externo) === lic) { puntaje += 120; motivos.push("Mismo código de la compra en Mercado Público"); }
+  // Códigos de Mercado Público (01/12/2026): la OC «3349-392-AG26» y la cotización «3349-270-COT26» empiezan con el código
+  // del comprador; si además coincide el segundo tramo, es la misma compra (Compra Ágil «1057480-1082-COT26» → «…-AG26»).
+  const [o1, o2] = String(ocMP?.numero_oc || "").toUpperCase().split("-"), [c1, c2, c3] = String(cot?.id_externo || "").toUpperCase().split("-");
+  if (!lic && o1 && c1 && /^\d+$/.test(o1) && o1 === c1 && /^COT/.test(c3 || "")) {
+    if (o2 && o2 === c2) { puntaje += 120; motivos.push("Mismo código de la compra en Mercado Público"); }
+    else { puntaje += 50; motivos.push(`Mismo comprador en Mercado Público (código ${o1})`); }
+  }
   const rO = normalRut(ocMP?.rut_cliente), rC = normalRut(cot?.rut);
   if (rO && rC && rO === rC) { puntaje += 40; motivos.push("Mismo RUT del comprador"); }
   const total = Number(ocMP?.monto_total) || 0, tc = Number(cot?.total) || 0;
@@ -148,4 +155,15 @@ export function payloadVinculo(c, items, envios, numeroOC) {
   };
   if (c.formula !== null && c.formula !== undefined) p.formula = c.formula;
   return p;
+}
+
+// OCs registradas en BFK que corresponden a una cotización (01/12/2026, dirección inversa: desde la cotización). ocs: filas de
+// ordenes_compra_v2 (numero_oc, cliente, entidad, rut_cliente, monto_total, fecha_emision_mp). Solo SUGIERE.
+export function sugerirOCs(cot, ocs, { max = 3 } = {}) {
+  const vistos = new Set();
+  return (ocs || []).filter((o) => o?.numero_oc && !vistos.has(o.numero_oc) && vistos.add(o.numero_oc))
+    .map((o) => ({ oc: o, ...puntuar({ ...o, nombre_oc: o.nombre_oc || o.nombre || "" }, cot) }))
+    .filter((s) => s.puntaje >= UMBRAL_SUGERENCIA)
+    .sort((a, b) => b.puntaje - a.puntaje || String(b.oc.fecha_emision_mp || "").localeCompare(String(a.oc.fecha_emision_mp || "")))
+    .slice(0, max);
 }

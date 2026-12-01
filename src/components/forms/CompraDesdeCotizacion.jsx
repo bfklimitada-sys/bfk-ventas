@@ -4,17 +4,23 @@ import { C, btnP, fmt, iMono, iStyle, selStyle } from "../../lib/theme";
 import CampoNumeroCL from "../ui/CampoNumeroCL";
 import { esInvalido } from "../../lib/numeroCL";
 import { FormIngresarCompra } from "./FormIngresarCompra";
+import { SelectorCotizacionOC } from "./CotizacionNuevaOC";
+import { sugerirCotizaciones } from "../../lib/nuevaOCCotizacion";
 import { cotizacionesVinculadas, baseCotizacion, compradoEnOC, estadoLineas, filasIniciales, filaDesde, cambiosFila, armarPedidos, comparar, validarCompra, nuevoPedido } from "../../lib/compraCotizacion";
 
 const m = (x) => fmt.money(Math.round(Number(x) || 0));
 const hoy = () => { const d = new Date(); const z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }; // fecha local (Chile)
 const signo = (x) => (x > 0 ? `+${m(x)}` : x < 0 ? `−${m(-x)}` : m(0));
 
+// La OC registrada con la forma que usan las sugerencias de cotizaciones (lib/nuevaOCCotizacion.js).
+const ocDe = (oc) => ({ numero_oc: oc.numero_oc, rut_cliente: oc.rut_cliente, monto_total: oc.monto_total, cliente: oc.cliente, entidad: oc.entidad, nombre_oc: oc.nombre_oc || "",
+  productos: (oc.productos || (oc.oc_productos_link || []).filter((l) => (l.origen || "venta") === "venta")).map((p) => ({ descripcion: p.nombre || p.descripcion || p.producto || "", cantidad: p.cantidad })) });
+
 // «Registrar compra» de una OC existente (15/10/2026).
 // Busca una cotización ADJUDICADA vinculada explícitamente por el código de la OC. Sin vínculo → formulario actual.
 // Con varias → el usuario elige. Con una → opción A (igual a lo cotizado) u opción B (modificar datos).
 export function RegistrarCompraOC(props) {
-  const { oc, onBuscarCotizacionOC, onCargarCotizacionOC } = props;
+  const { oc, onBuscarCotizacionOC, onCargarCotizacionOC, onCandidatasCotizacion, onBuscarCotizacionTexto, onVincularCotizacionOC } = props;
   const [estado, setEstado] = useState({ fase: onBuscarCotizacionOC ? "buscando" : "sin" });
   useEffect(() => {
     if (!onBuscarCotizacionOC) return;
@@ -23,7 +29,15 @@ export function RegistrarCompraOC(props) {
       try {
         const lista = cotizacionesVinculadas(await onBuscarCotizacionOC(oc.numero_oc), oc.numero_oc);
         if (!vivo) return;
-        if (!lista.length) setEstado({ fase: "sin" });
+        // Sin cotización vinculada (01/12/2026): se sugieren las que coinciden con la OC y se vinculan con un toque.
+        // Solo si alguna coincide; si no, el formulario de siempre (sin pasos extra).
+        if (!lista.length) {
+          let hay = false;
+          if (onCandidatasCotizacion && onVincularCotizacionOC) {
+            try { const r = await onCandidatasCotizacion(ocDe(oc)); hay = !!r?.disponible && sugerirCotizaciones(ocDe(oc), r.lista, r.itemsPor || {}).length > 0; } catch { hay = false; }
+          }
+          if (vivo) setEstado({ fase: hay ? "sugerir" : "sin" });
+        }
         else if (lista.length === 1) setEstado({ fase: "cargando", id: lista[0].id });
         else setEstado({ fase: "elegir", lista });
       } catch (e) { if (vivo) setEstado({ fase: "sin", aviso: `No se pudo revisar si hay una cotización vinculada (${e.message}). Se usa el formulario normal.` }); }
@@ -46,6 +60,24 @@ export function RegistrarCompraOC(props) {
   );
   if (estado.fase === "buscando" || estado.fase === "cargando") return <div data-buscando-cotizacion style={{ fontSize: 13, color: C.inkMuted, padding: "12px 0" }}>Buscando cotización adjudicada vinculada a {oc.numero_oc}…</div>;
   if (estado.fase === "sin") return normal(estado.aviso);
+  if (estado.fase === "sugerir" || estado.fase === "vincular") {
+    const ocMP = ocDe(oc);
+    const sel = estado.sel || null;
+    const vincular = async () => {
+      setEstado((e) => ({ ...e, fase: "vincular", error: "" }));
+      try { await onVincularCotizacionOC(sel.cot.id, oc.numero_oc); setEstado({ fase: "cotizacion", cot: { ...sel.cot, estado: "adjudicada", oc_codigo: oc.numero_oc } }); }
+      catch (e) { setEstado((x) => ({ ...x, fase: "sugerir", error: e.message })); }
+    };
+    return (
+      <div data-sugerir-cotizacion>
+        <SelectorCotizacionOC ocMP={ocMP} onCandidatas={onCandidatasCotizacion} onBuscarTexto={onBuscarCotizacionTexto || (async () => [])} onCargar={onCargarCotizacionOC}
+          seleccion={sel} onSeleccion={(x) => setEstado({ fase: "sugerir", sel: x })} sinCotizacion={false} onSinCotizacion={() => setEstado({ fase: "manual" })} />
+        {estado.error && <div style={{ background: C.dangerLight, color: C.dangerText, borderRadius: 8, padding: "8px 12px", fontSize: 12, margin: "8px 0", fontWeight: 500 }}>{estado.error}</div>}
+        {sel && <button data-vincular-y-comprar onClick={vincular} disabled={estado.fase === "vincular"} style={{ ...btnP(C.teal), marginTop: 8 }}>{estado.fase === "vincular" ? "Vinculando…" : "Vincular y registrar la compra con esta cotización"}</button>}
+        <button data-sin-cotizacion onClick={() => setEstado({ fase: "manual" })} style={{ ...btnP(C.inkFaint), marginTop: 8 }}>Registrar sin usar una cotización</button>
+      </div>
+    );
+  }
   if (estado.fase === "manual") return normal("Registro sin usar la cotización vinculada.");
   if (estado.fase === "elegir") return (
     <div data-elegir-cotizacion>

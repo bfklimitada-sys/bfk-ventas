@@ -201,14 +201,24 @@ export function EditorCotizacion({ tributario = null, almacen, inicial, token, p
   // la cotización ya con el estado nuevo). Si el guardado falla (p. ej. falta el vendedor), se vuelve al estado anterior.
   const [ofertaEmitida, setOfertaEmitida] = useState(false);
   const [guardarEstado, setGuardarEstado] = useState(null);
-  const cambiarEstado = (nuevo) => { setGuardarEstado({ anterior: cot.estado }); setCampo("estado", nuevo); };
+  const cambiarEstado = (nuevo) => { setGuardarEstado({ anterior: cot.estado, anteriorOC: cot.oc_codigo || "" }); setCampo("estado", nuevo); };
+  // Vincular la OC sugerida (01/12/2026): queda adjudicada con el número de la OC, en un toque (se guarda al tocarlo).
+  const vincularOC = (numero) => { setGuardarEstado({ anterior: cot.estado, anteriorOC: cot.oc_codigo || "" }); cambiar((c) => { c.estado = "adjudicada"; c.oc_codigo = numero; return c; }); };
+  const [ocsSug, setOcsSug] = useState(null);
+  const buscaOCs = cot.id && pestana === "eett" && ["presentada", "adjudicada"].includes(cot.estado) && !cot.oc_codigo && !!almacen.ocsParaVincular;
+  useEffect(() => {
+    if (!buscaOCs) return undefined;
+    let vivo = true; setOcsSug(null);
+    almacen.ocsParaVincular(cot).then((l) => { if (vivo) setOcsSug(l || []); }).catch(() => { if (vivo) setOcsSug([]); });
+    return () => { vivo = false; };
+  }, [buscaOCs, cot.id, cot.estado]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!guardarEstado) return;
-    const { anterior } = guardarEstado; setGuardarEstado(null);
+    const { anterior, anteriorOC } = guardarEstado; setGuardarEstado(null);
     (async () => {
       setGuardando(true);
       try { await guardarInterno(); showToast?.(`Estado: ${ESTADOS_COTIZACION[vivo.current.cot.estado]?.label}`); }
-      catch (e) { setCampo("estado", anterior); showToast?.(`No se cambió el estado: ${mensajeVendedor(e)}`, "error"); if (/vendedor/i.test(e.message)) setPestana("datos"); }
+      catch (e) { cambiar((c) => { c.estado = anterior; c.oc_codigo = anteriorOC; return c; }); showToast?.(`No se cambió el estado: ${mensajeVendedor(e)}`, "error"); if (/vendedor/i.test(e.message)) setPestana("datos"); }
       finally { setGuardando(false); }
     })();
   }, [guardarEstado]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -579,7 +589,23 @@ export function EditorCotizacion({ tributario = null, almacen, inicial, token, p
                 <BotonPrincipal data-estado-a="adjudicada" onClick={() => cambiarEstado("adjudicada")} disabled={guardando} style={{ minHeight: 44, flex: "1 1 160px" }}>Adjudicada</BotonPrincipal>
                 <BotonSecundario data-estado-a="no_adjudicada" onClick={() => cambiarEstado("no_adjudicada")} disabled={guardando} style={{ minHeight: 44, flex: "1 1 160px" }}>No adjudicada</BotonSecundario>
               </div></>}
-            {cot.estado === "adjudicada" && <Field label="OC adjudicada (opcional)" hint="Solo deja el vínculo: no crea ni modifica la OC."><input data-campo="oc_codigo" value={cot.oc_codigo || ""} disabled={protegido && !!inicial.oc_codigo && !esAdmin} onChange={(e) => setCampo("oc_codigo", e.target.value.trim().toUpperCase())} style={iMono} placeholder="1525570-1082-AG26" /></Field>}
+            {buscaOCs && (
+              <div data-ocs-sugeridas style={{ margin: "10px 0" }}>
+                <div style={{ fontSize: T.small, fontWeight: 700, color: C.ink, marginBottom: 6 }}>{cot.estado === "presentada" ? "¿Ya llegó la OC? Estas OCs registradas coinciden:" : "OC de esta adjudicación (registradas en BFK):"}</div>
+                {ocsSug === null && <div style={{ fontSize: T.small, color: C.inkMuted }}>Buscando la OC…</div>}
+                {ocsSug?.length === 0 && <div data-sin-ocs-sugeridas style={{ fontSize: T.small, color: C.inkMuted }}>No hay OCs registradas que coincidan. Si la OC aún no está en BFK, créala con «Nueva OC»: ahí se vincula esta cotización.</div>}
+                {(ocsSug || []).map((s) => (
+                  <div key={s.oc.numero_oc} data-oc-sugerida={s.oc.numero_oc} style={{ border: `1px solid ${C.border}`, borderRadius: R.md, padding: 10, marginBottom: 8, background: C.card }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: MONO }}>{s.oc.numero_oc}</b>
+                      {s.oc.monto_total ? <span style={{ fontFamily: MONO }}>{fmt.money(Math.round(s.oc.monto_total))}</span> : null}</div>
+                    <div style={{ fontSize: T.small, color: C.inkMuted }}>{s.oc.cliente || s.oc.entidad || "—"}{s.oc.fecha_emision_mp ? ` · ${String(s.oc.fecha_emision_mp).slice(0, 10).split("-").reverse().join("-")}` : ""}</div>
+                    <div style={{ fontSize: T.small, color: C.inkMuted, marginTop: 4 }}>Coincide: {s.motivos.join(" · ")}</div>
+                    <BotonPrincipal data-vincular-oc={s.oc.numero_oc} onClick={() => vincularOC(s.oc.numero_oc)} disabled={guardando} style={{ minHeight: 44, width: "100%", marginTop: 8 }}>Vincular esta OC{cot.estado === "presentada" ? " (queda adjudicada)" : ""}</BotonPrincipal>
+                  </div>
+                ))}
+              </div>
+            )}
+            {cot.estado === "adjudicada" && <Field label="OC adjudicada (opcional)" hint="Elige una sugerida o escribe el número. Al registrar la compra en la OC se usan los costos de esta cotización."><input data-campo="oc_codigo" value={cot.oc_codigo || ""} disabled={protegido && !!inicial.oc_codigo && !esAdmin} onChange={(e) => setCampo("oc_codigo", e.target.value.trim().toUpperCase())} style={iMono} placeholder="1525570-1082-AG26" /></Field>}
             {esAdmin && (
               <details data-corregir-estado style={{ marginTop: 10 }}>
                 <summary style={{ cursor: "pointer", fontSize: T.small, color: C.inkMuted }}>Corregir estado (administrador)</summary>

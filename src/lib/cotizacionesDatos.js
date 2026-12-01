@@ -13,7 +13,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase.jsx";
 import { fichaPublica, fichaParaGuardar, calcularCotizacion, FORMULA, formulaParaGuardar } from "./cotizaciones.js";
 import { plazoDesdeProductos } from "./modeloOferta.js";
-import { preliminares, elegibilidad, payloadVinculo } from "./nuevaOCCotizacion.js";
+import { preliminares, elegibilidad, payloadVinculo, sugerirOCs } from "./nuevaOCCotizacion.js";
 
 const CLAVE_LOCAL = "bfk_cotizaciones_prueba_v1";
 export const DEP_IMG = "cz-productos"; // depósito propio del módulo (imágenes de fichas)
@@ -248,6 +248,12 @@ export function crearAlmacen(token, modo, esquema = 1) {
     },
     async contarAbiertas() { return (await leer("cotizaciones", "select=id&estado=in.(borrador,lista)&limit=1", { contar: true })).total; },
     // Presentadas sin vendedor responsable (requieren regularización). null si la base no tiene vendedores (esquema 1).
+    // OCs registradas que podrían ser la adjudicación de esta cotización (solo lectura; el vínculo lo elige el usuario).
+    async ocsParaVincular(cot) {
+      const desde = new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10);
+      const filas = await leer("ordenes_compra_v2", `select=id,numero_oc,cliente,entidad,rut_cliente,monto_total,fecha_emision_mp,archivada&fecha_emision_mp=gte.${desde}&order=fecha_emision_mp.desc&limit=400`);
+      return sugerirOCs(cot, (filas || []).filter((o) => !o.archivada));
+    },
     async contarPresentadasSinVendedor() { return v2 ? (await leer("cotizaciones", "select=id&estado=eq.presentada&vendedor_id=is.null&limit=1", { contar: true })).total : null; },
     async cargarCotizacion(id) {
       const [c] = await leer("cotizaciones", `select=*&id=eq.${encodeURIComponent(id)}`);
