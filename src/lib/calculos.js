@@ -160,7 +160,10 @@ export const liquidacionComision = (oc, pagosVendedor = null) => {
   if (oc?.comision_revision === "por_revisar") motivoRevision = oc.comision_revision_motivo || "Marcada por revisar";
   const porRevisar = !!motivoRevision;
   const desdeVigencia = !!periodo && claveMes(periodo) >= desde;
-  const utilidadActual = (Number(oc?.monto_total) || 0) - (Number(oc?.costo_total) || 0);
+  // 03/12/2026 (Kevin: «la postventa igual debe descontar»): desde noviembre 2026 los costos de postventa de la OC se
+  // descuentan de su utilidad para la comisión (lo mismo hace la base al marcarla pagada). Antes de noviembre, nada cambia.
+  const postventa = desdeVigencia ? costoPostventa(oc) : 0;
+  const utilidadActual = (Number(oc?.monto_total) || 0) - (Number(oc?.costo_total) || 0) - postventa;
   const utilidadLiquidada = desdeVigencia && pagada && oc?.comision_utilidad != null ? Number(oc.comision_utilidad) : null;
   return {
     periodo, liquidacion, actual, original, anclada: !!anclada, cerrada: !!cierre, motivoPeriodo, refacturada, pagada, porRevisar, motivoRevision, revisionDerivada: derivada,
@@ -168,7 +171,7 @@ export const liquidacionComision = (oc, pagosVendedor = null) => {
     // 15/11/2026: una OC sin período cerrado marcada «Por revisar» (p. ej. vendedor asignado después del cierre a una OC con
     // factura hasta octubre 2026) tampoco entra en ningún mes ni pago hasta que un administrador decida.
     excluida: porRevisar && !pagada && (desdeVigencia || (!cierre && oc?.comision_revision === "por_revisar")),
-    utilidad: utilidadLiquidada ?? utilidadActual, utilidadActual, utilidadLiquidada,
+    utilidad: utilidadLiquidada ?? utilidadActual, utilidadActual, utilidadLiquidada, postventa,
     ajusteUtilidad: utilidadLiquidada != null ? utilidadActual - utilidadLiquidada : 0,
     // La factura vigente cae (desde octubre 2026) en otro mes que el que cuenta: ese mes no la incluye.
     fueraDeSuMes: !!actual && claveMes(actual) >= desde && !mismoMes(periodo, actual),
@@ -366,6 +369,7 @@ const calcularPagoVendedorActual = ({ vendedorId, ocs, anio, mes, ivaMensual = [
       ...(liq.refacturada && !mismoMes(liq.actual, { anio, mes }) && liq.actual ? { refacturada: true, facturaVigenteMes: liq.actual } : {}),
       ...(liq.porRevisar ? { porRevisar: true, motivoRevision: liq.motivoRevision } : {}),
       ...(liq.motivoPeriodo ? { motivoPeriodo: liq.motivoPeriodo } : {}),
+      ...(liq.postventa ? { postventa: liq.postventa } : {}),
       ...(liq.ajusteUtilidad ? { utilidadActual: liq.utilidadActual, ajusteUtilidad: liq.ajusteUtilidad } : {}) };
     if (o.es_venta_propia) {
       // IVA de su propia factura (fase 1 exentas, 20/10/2026): por documento vigente, el registrado o, si no hay,

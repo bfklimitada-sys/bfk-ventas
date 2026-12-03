@@ -201,7 +201,7 @@ export function PanelVendedores({ vendedores, ocs, ivaMensual, gastos=[], pagosV
                               {l.porRevisar&&<div data-oc-por-revisar={l.ocId} style={{color:C.warnText,fontWeight:600}}><Ic n="⚠"/> Por revisar: {l.motivoRevision}</div>}
                               {l.ajusteUtilidad?<div data-oc-ajuste={l.ocId} style={{color:C.warnText}}>Utilidad liquidada {fmt.money(l.utilidad)} · actual {fmt.money(l.utilidadActual)} · diferencia {l.ajusteUtilidad>0?"+":"−"}{fmt.money(Math.abs(l.ajusteUtilidad))} (ajuste aparte, por revisar)</div>:null}
                               <div style={{color:C.inkFaint}}>
-                                Venta {fmt.money(l.venta)} − costo {fmt.money(l.costo)} = utilidad {fmt.money(l.utilidad)}
+                                Venta {fmt.money(l.venta)} − costo {fmt.money(l.costo)}{l.postventa?<span data-oc-postventa={l.ocId}> − postventa {fmt.money(l.postventa)}</span>:null} = utilidad {fmt.money(l.utilidad)}
                                 {l.ventaPropia&&<> · <b style={{color:C.ink}}>venta propia</b>: 100% de la utilidad menos el IVA de su factura = {fmt.money(l.pagoVentaPropia)}</>}
                               </div>
                             </div>

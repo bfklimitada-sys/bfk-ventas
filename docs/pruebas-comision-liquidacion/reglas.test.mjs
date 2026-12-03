@@ -24,7 +24,8 @@ const base = (ocs, pagos = []) => ({ ocs: ocs.map((o) => ({ ...o })), pagos: [..
 const escritor = (db) => ({
   ins: async (_t, _k, fila) => { if (db.pagos.some((p) => p.id === fila.id)) throw new Error("duplicate key 23505"); db.pagos.push({ ...fila }); },
   upd: async (_t, _k, id, cambios) => { db.ocs = db.ocs.map((o) => { if (o.id !== id) return o; const n = { ...o, ...cambios };
-    if (cambios.vendedor_pagado === true && !o.vendedor_pagado) { const p = periodoComision(o); n.comision_anio ??= p.anio; n.comision_mes ??= p.mes; n.comision_utilidad = n.monto_total - n.costo_total; }
+    if (cambios.vendedor_pagado === true && !o.vendedor_pagado) { const p = periodoComision(o); n.comision_anio ??= p.anio; n.comision_mes ??= p.mes; n.comision_utilidad = n.monto_total - n.costo_total
+      - ((n.comision_anio * 12 + n.comision_mes >= 2026 * 12 + 11 && n.comision_cierre_anio == null) ? (n.eventos_postventa || []).reduce((t, e) => t + (Number(e.costo_extra) || 0), 0) : 0); }
     if (cambios.vendedor_pagado === false && o.vendedor_pagado) n.comision_utilidad = null;
     return n; }); },
 });
@@ -102,6 +103,20 @@ eq("pago de noviembre: la incluye y la marca", evR.ocIds, ["R"]);
 // Mismo caso con el pago de octubre registrado ANTES de la refacturación (pudo cubrirla en parte): sigue «Por revisar».
 dbR.pagos = [{ ...dbR.pagos[0], creadoEn: "2026-11-10T12:00:00Z" }];
 eq("R con pago de octubre anterior a su salida: por revisar y excluida", (({ porRevisar, excluida }) => [porRevisar, excluida])(liquidacionComision(dbR.ocs.find((o) => o.id === "R"), dbR.pagos)), [true, true]);
+
+// 2d. (03/12/2026, caso real 2019-85-AG26) Desde noviembre la postventa se descuenta de la utilidad de la comisión;
+// antes de noviembre nada cambia (1525570-40 / 4690-314, períodos cerrados).
+const pv = (monto) => [{ id: "pv" + monto, costo_extra: monto, estado: "abierto" }];
+const dbP = base([oc("PV", "m", 4030000, 3090000, [fac("pv1", "383", "2026-11-17", 4030000)], { eventos_postventa: pv(297500) }),
+  oc("PVO", "m", 300000, 200000, [fac("pvo1", "300", "2026-10-03", 300000)], { eventos_postventa: pv(145006), comision_cierre_anio: 2026, comision_cierre_mes: 10 })]);
+eq("noviembre: venta − compra − postventa (4.030.000 − 3.090.000 − 297.500)", [c(dbP, 2026, 11).sumaUtilidad, c(dbP, 2026, 11).detalle[0].postventa], [642500, 297500]);
+eq("octubre (período cerrado) sin cambios: la postventa no se descuenta", [c(dbP, 2026, 10).sumaUtilidad, c(dbP, 2026, 10).detalle[0].postventa], [100000, undefined]);
+eq("octubre idéntico a la versión anterior", JSON.stringify(numerico(c(dbP, 2026, 10))), JSON.stringify(numerico(cAnt(dbP, 2026, 10))));
+const pagoPV = await pagar(dbP, { mes: 11, anio: 2026, monto: Math.round(c(dbP, 2026, 11).pagoCalculado), id: "p-pv" });
+const PVp = dbP.ocs.find((o) => o.id === "PV");
+eq("pagada: la base guarda la utilidad con la postventa y noviembre queda saldado, sin ajuste", [pagoPV.ocIds, PVp.comision_utilidad, c(dbP, 2026, 11).deuda, liquidacionComision(PVp).ajusteUtilidad], [["PV"], 642500, 0, 0]);
+dbP.ocs = dbP.ocs.map((o) => (o.id === "PV" ? { ...o, eventos_postventa: [...o.eventos_postventa, { id: "pv2", costo_extra: 50000 }] } : o));
+eq("postventa nueva después de pagar: ajuste aparte por revisar (no cambia lo pagado)", [liquidacionComision(dbP.ocs.find((o) => o.id === "PV")).ajusteUtilidad, c(dbP, 2026, 11).deuda], [-50000, 0]);
 eq("septiembre (anterior a la vigencia): igual a la versión publicada", JSON.stringify(numerico(c(db, 2026, 9))) === JSON.stringify(numerico(cAnt(db, 2026, 9))), true);
 eq("revisada «no estaba pagada»: S vuelve a contar en noviembre", n(calcularPagoVendedor({ vendedorId: "m", ocs: db.ocs.map((o) => (o.id === "S" ? { ...o, comision_revision: "revisada" } : o)), anio: 2026, mes: 11, pagosVendedor: db.pagos })).ocs, ["S", "T"]);
 
