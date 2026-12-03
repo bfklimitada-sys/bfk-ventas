@@ -88,6 +88,20 @@ eq("S (liquidación septiembre con abono parcial, refacturada en noviembre): por
 eq("noviembre: solo T; S listada por revisar", [n(c(db, 2026, 11)).ocs, c(db, 2026, 11).porRevisar.map((x) => [x.numero_oc, x.incluida])], [["T"], [["S", false]]]);
 ev = evaluarPagoVendedor({ vendedorId: "m", mes: 11, anio: 2026, monto: 50000, ocs: db.ocs, ivaMensual: [], pagosVendedor: db.pagos });
 eq("pago de noviembre: no incluye ni marca S", [ev.comision, ev.ocIds], [50000, ["T"]]);
+// 2c. (03/12/2026, caso real 1540-2131-AG26) Factura de octubre, nota de crédito y nueva factura en noviembre (registradas el 13/11);
+// el pago de octubre se registró DESPUÉS (27/11): ya no podía incluirla → cuenta en noviembre, sin «Por revisar».
+const conHora = (f, h) => ({ ...f, creadoEn: h });
+const dbR = base([oc("R", "m", 442026, 339843, [conHora(fac("r1", "358", "2026-10-20", 442026), "2026-10-20T17:53:11Z")])],
+  [{ id: "pv10", vendedor_id: "m", anio: 2026, mes: 10, monto_pagado: 846880, creadoEn: "2026-11-27T01:40:51Z" }]);
+refacturar(dbR, "R", [conHora(nc("r2", "64", "2026-11-13", "358"), "2026-11-13T14:48:40Z"), conHora(fac("r3", "378", "2026-11-13", 442026), "2026-11-13T14:48:55Z")]);
+const liqR = liquidacionComision(dbR.ocs.find((o) => o.id === "R"), dbR.pagos);
+eq("R: pago de octubre posterior a su salida → no la cubrió; cuenta en noviembre sin revisión", [liqR.porRevisar, liqR.excluida, liqR.periodo], [false, false, { anio: 2026, mes: 11 }]);
+eq("noviembre incluye R (utilidad $102.183) y no la lista por revisar", [n(c(dbR, 2026, 11)).ocs, (c(dbR, 2026, 11).porRevisar || []).length, c(dbR, 2026, 11).sumaUtilidad], [["R"], 0, 102183]);
+const evR = evaluarPagoVendedor({ vendedorId: "m", mes: 11, anio: 2026, monto: Math.round(c(dbR, 2026, 11).pagoCalculado), ocs: dbR.ocs, ivaMensual: [], pagosVendedor: dbR.pagos });
+eq("pago de noviembre: la incluye y la marca", evR.ocIds, ["R"]);
+// Mismo caso con el pago de octubre registrado ANTES de la refacturación (pudo cubrirla en parte): sigue «Por revisar».
+dbR.pagos = [{ ...dbR.pagos[0], creadoEn: "2026-11-10T12:00:00Z" }];
+eq("R con pago de octubre anterior a su salida: por revisar y excluida", (({ porRevisar, excluida }) => [porRevisar, excluida])(liquidacionComision(dbR.ocs.find((o) => o.id === "R"), dbR.pagos)), [true, true]);
 eq("septiembre (anterior a la vigencia): igual a la versión publicada", JSON.stringify(numerico(c(db, 2026, 9))) === JSON.stringify(numerico(cAnt(db, 2026, 9))), true);
 eq("revisada «no estaba pagada»: S vuelve a contar en noviembre", n(calcularPagoVendedor({ vendedorId: "m", ocs: db.ocs.map((o) => (o.id === "S" ? { ...o, comision_revision: "revisada" } : o)), anio: 2026, mes: 11, pagosVendedor: db.pagos })).ocs, ["S", "T"]);
 

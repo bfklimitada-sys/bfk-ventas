@@ -146,7 +146,13 @@ export const liquidacionComision = (oc, pagosVendedor = null) => {
       // Primer período válido: el mes de su primera factura desde noviembre 2026 (no se mueve con nuevas refacturaciones).
       const primeraDesde = todas.map((f) => String(f.fecha).slice(0, 10)).filter((d) => claveMes(anioMesDe(d)) >= desde).sort()[0];
       periodo = primeraDesde ? anioMesDe(primeraDesde) : actual;
-      const pagoOriginal = (pagosVendedor || []).some((p) => !p?.anulado_en && p.vendedor_id === oc?.vendedor_id && Number(p.anio) === liquidacion.anio && Number(p.mes) === liquidacion.mes);
+      // 03/12/2026: un pago del mes original registrado DESPUÉS de que la OC salió de ese mes (se registró su factura o nota
+      // de crédito desde noviembre 2026) no pudo cubrirla: desde ese momento su comisión se calculaba en el período nuevo.
+      // Solo un pago anterior a esa salida (posible pago parcial que la incluyó) la deja «Por revisar».
+      const salida = (oc?.eventos_factura || []).filter((f) => f?.fecha && f?.creadoEn && claveMes(anioMesDe(String(f.fecha).slice(0, 10))) >= desde)
+        .map((f) => Date.parse(f.creadoEn)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+      const pagoOriginal = (pagosVendedor || []).some((p) => !p?.anulado_en && p.vendedor_id === oc?.vendedor_id && Number(p.anio) === liquidacion.anio && Number(p.mes) === liquidacion.mes
+        && !(salida != null && Number.isFinite(Date.parse(p.creadoEn)) && Date.parse(p.creadoEn) > salida));
       if (pagoOriginal && oc?.comision_revision !== "revisada") { derivada = true;
         motivoRevision = `Su liquidación original (${fmt.monthYear(liquidacion.mes, liquidacion.anio)}) tuvo un pago y no se puede comprobar si la cubrió`; }
     }
