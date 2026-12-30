@@ -91,6 +91,19 @@ export const registrarCompraManualFinanciada = (t, clave, compra, aportes) => rp
 export const registrarAportes = (t, ventaId, aportes) => rpc(t, "vp_fin_registrar_aportes", { p: { venta_id: ventaId, aportes } });
 export const registrarDevolucion = (t, p) => rpc(t, "vp_fin_registrar_devolucion", { p });
 export const anularFinanciamiento = (t, tabla, id, motivo) => rpc(t, "vp_fin_anular", { p_tabla: tabla, p_id: id, p_motivo: motivo });
+// Aportes y devoluciones de UNA persona (cartola de Finanzas › Deuda por financiador, 30/12/2026). Solo lectura y solo al abrir
+// su cartola. Por financiador del catálogo, o por nombre («Otra persona», misma agrupación que vp_fin_aportantes). La RLS
+// entrega solo lo que el usuario puede ver (administrador y responsable de la venta).
+export async function leerFinanciamientoPersona(t, { financiadorId = null, clave = null } = {}) {
+  const sel = "id,venta_id,aportante_tipo,financiador_id,aportante_nombre,monto,fecha,estado,creado_por,creado_en";
+  let aportes = await leer(t, financiadorId
+    ? `vp_fin_aportes?select=${sel}&financiador_id=eq.${q(financiadorId)}&aportante_tipo=eq.persona&estado=eq.vigente&order=fecha,creado_en`
+    : `vp_fin_aportes?select=${sel}&financiador_id=is.null&aportante_tipo=eq.persona&estado=eq.vigente&order=fecha,creado_en`);
+  if (!financiadorId) aportes = (aportes || []).filter((a) => `nombre:${String(a.aportante_nombre || "").trim().toLowerCase()}` === clave);
+  const ids = (aportes || []).map((a) => a.id);
+  const devoluciones = ids.length ? await leer(t, `vp_fin_devoluciones?select=id,aporte_id,venta_id,monto,fecha,estado,creado_por,creado_en&aporte_id=in.(${ids.map(q).join(",")})&estado=eq.vigente&order=fecha,creado_en`) : [];
+  return { aportes: aportes || [], devoluciones: devoluciones || [] };
+}
 
 // ── Clientes ───────────────────────────────────────────────────────────────────────────────────────
 export const guardarCliente = (t, p) => rpc(t, "vp_guardar_cliente", { p });

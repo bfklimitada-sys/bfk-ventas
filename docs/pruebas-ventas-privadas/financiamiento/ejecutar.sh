@@ -22,6 +22,7 @@ eval "$(bash "$D/base.sh" instalar 2>/dev/null)"; export VP_DB_URL
 corre "financiamiento y vendedor: base (permisos, reglas, reintentos, concurrencia)" node "$D/sql_financiamiento.test.mjs"
 corre "financiamiento: reglas de la interfaz = vistas de la base" node "$D/reglas_financiamiento.test.mjs"
 corre "recuperación sin pérdida de datos" bash "$D/recuperacion.test.sh"
+corre "deuda por financiador: Mercado Público + Ventas privadas (30/12/2026)" node "$D/deuda_financiadores.test.mjs"
 # 2. Regresión de la base de Ventas privadas con la migración instalada
 entorno; corre "regresión: Ventas privadas 06/11" node "$V/sql.test.mjs"
 entorno; corre "regresión: cotización como Mercado Público 08/11" node "$V/sql_como_mp.test.mjs"

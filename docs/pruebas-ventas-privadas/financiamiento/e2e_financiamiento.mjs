@@ -248,7 +248,32 @@ async function recorrido(browser, { movil }) {
   if (movil) await p.locator('[data-nav="financiamiento"]').first().click(); else await p.evaluate(() => { window.location.hash = "#/financiamiento"; });
   await espera(p, 1500);
   const fv = p.locator("[data-fin-vp]");
-  ok(T("E32 Finanzas › Financiamiento: sección de Ventas privadas con pendiente por persona"), (await fv.count()) === 1 && /Kevin Vergara/.test(await txt(fv)) && /Pedro Soto/.test(await txt(fv)), await fv.count() ? await txt(fv) : "sin sección");
+  // 30/12/2026: lo pendiente por persona se suma a «Deuda por financiador» (con desglose Mercado Público · Ventas privadas);
+  // la sección de Ventas privadas conserva sus totales y remite a esa lista (antes listaba a cada persona por separado).
+  ok(T("E32 Finanzas › Financiamiento: sección de Ventas privadas con sus totales y remisión a la deuda por financiador"), (await fv.count()) === 1 && /Deuda a financiadores/.test(await txt(fv)), await fv.count() ? await txt(fv) : "sin sección");
+  const apBase = JSON.parse(como(U.ana, "select coalesce(jsonb_object_agg(coalesce(financiador_id, clave), pendiente_devolucion), '{}') from public.vp_fin_aportantes where aportante_tipo = 'persona';"));
+  const mpKev = Number(q1("select coalesce(saldo_deuda,0) from public.financiadores where id = 'fin_kevin';"));
+  const fk2 = p.locator('[data-deuda-financiador="fin_kevin"]');
+  const kv = (await fk2.count()) ? await fk2.evaluate((e) => ({ t: Number(e.dataset.deudaTotal), mp: Number(e.dataset.deudaMp), vp: Number(e.dataset.deudaVp), txt: e.innerText })) : null;
+  ok(T("E32b Deuda por financiador: Kevin (sin deuda de Mercado Público) aparece con lo pendiente de Ventas privadas y su desglose"),
+    !!kv && kv.vp === Number(apBase.fin_kevin) && kv.mp === mpKev && kv.t === kv.mp + kv.vp && kv.vp > 0 && /Ventas privadas/.test(kv.txt), { kv, apBase, mpKev });
+  const fp = p.locator('[data-deuda-financiador="Pedro Soto"]');
+  ok(T("E32c Deuda por financiador: quien aportó como «Otra persona» también aparece"), (await fp.count()) === 1 && $(await fp.getAttribute("data-deuda-vp")) === Number(apBase["nombre:pedro soto"] ?? -1), apBase);
+  await fk2.click(); await espera(p, 1500);
+  const cab = Number(await p.locator("[data-deuda-total]").first().getAttribute("data-deuda-total"));
+  const cartolaTxt = await txt(p.locator("table").last());
+  ok(T("E32d cartola de Kevin: total = Mercado Público + Ventas privadas y movimientos de la venta privada"), cab === kv?.t && $(await txt(p.locator("[data-deuda-vp]"))) === kv?.vp
+    && /Aporte · venta privada/.test(cartolaTxt) && cartolaTxt.includes(oKev.folio), { cab, cartolaTxt: cartolaTxt.slice(0, 400) });
+  await foto(p, `11b-cartola-kevin-${sufijo}`);
+  const ir = p.locator(`[data-ir-venta-vp="${oKev.folio}"]`);
+  ok(T("E32e desde la cartola se llega a la orden de venta para registrar la devolución"), (await ir.count()) === 1);
+  if (await ir.count()) { await ir.click(); await espera(p, 1500); ok(T("E32f abre la ficha de la venta con «Registrar devolución»"), (await p.locator('[data-hoja-lateral="ficha-venta"]').count()) === 1 && (await p.locator("[data-registrar-devolucion]").count()) > 0);
+    await foto(p, `11c-ficha-desde-cartola-${sufijo}`);
+    const cerrar = p.locator('[data-hoja-lateral="ficha-venta"] [data-cerrar-hoja]').first(); if (await cerrar.count()) { await cerrar.click(); await espera(p, 800); }
+    await foto(p, `11d-tras-cerrar-${sufijo}`); }
+  // Al cerrar la venta se queda en Órdenes de venta (como el enlace «sin informar» de siempre): se vuelve a Finanzas por dirección.
+  await p.evaluate(() => { window.location.hash = "#/financiamiento"; });
+  await espera(p, 1500);
   const pendBase = JSON.parse(como(U.ana, "select jsonb_build_object('p', coalesce(sum(pendiente_devolucion),0), 'b', coalesce(sum(financiado_bfk),0)) from public.vp_fin_resumen;"));
   ok(T("E33 los totales de Finanzas coinciden con la base"), $(await txt(p.locator('[data-kpi-valor="finvp-pendiente"]'))) === Number(pendBase.p) && $(await txt(p.locator('[data-kpi-valor="finvp-bfk"]'))) === Number(pendBase.b), pendBase);
   await fv.scrollIntoViewIfNeeded(); await foto(p, `11-finanzas-financiamiento-${sufijo}`);

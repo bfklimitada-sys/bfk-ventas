@@ -205,11 +205,11 @@ function FormDevolucion({ token, v, vp, aporte, showToast, onCerrar, onListo }) 
 }
 
 // ── Finanzas › Financiamiento: Ventas privadas (solo lo que el usuario puede ver: administrador y responsables) ──
-// La deuda de Mercado Público (saldo de cada financiador) no cambia ni se mezcla: se muestra al lado, por persona.
+// Desde el 30/12/2026 lo pendiente de cada persona se suma a su deuda en «Deuda a financiadores» (con desglose por canal);
+// aquí quedan los totales del canal (pendiente, fondos propios de BFK, sin informar). No cambia ninguna cifra.
 export function FinanciamientoVentasPrivadas({ vp, financiadores = [], onAbrirVenta }) {
   const t = useMemo(() => totalesFinanciamiento(vp?.finResumen || [], vp?.finAportantes || []), [vp]);
   if (!vp?.instalado || !vp?.finInstalado || (!t.totalCompras && !(vp.finAportantes || []).length)) return null;
-  const deudaMP = (id) => Number(financiadores.find((f) => f.id === id)?.saldo_deuda || 0);
   const sinInf = (vp.finResumen || []).filter((r) => Number(r.sin_informar) > 0 && r.estado === "vigente");
   return (
     <Seccion titulo="Ventas privadas · financiamiento de compras">
@@ -219,19 +219,9 @@ export function FinanciamientoVentasPrivadas({ vp, financiadores = [], onAbrirVe
           <Kpi dato="finvp-bfk" et="Financiado por BFK (fondos propios)" v={pesos(t.financiadoBfk)} n="No es deuda" />
           <Kpi dato="finvp-sin-informar" et="Financiamiento sin informar" v={pesos(t.sinInformar)} tono={t.sinInformar > 0 ? "warn" : "ok"} n={t.ventasSinInformar ? `${t.ventasSinInformar} orden(es) de venta` : null} />
         </RejillaKpi>
-        {t.personas.length > 0 && <div data-fin-vp-personas style={{ marginBottom: 10 }}>
-          {t.personas.map((p) => (
-            <div key={p.clave} data-fin-vp-persona={p.financiador_id || p.nombre} style={{ ...cardStyle, borderRadius: R.md, padding: "9px 12px", marginBottom: 6 }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}><b style={{ flex: 1, fontSize: T.sm }}>{p.nombre}</b><span style={{ fontSize: T.small, color: C.inkFaint }}>{p.n_ventas} venta(s)</span></div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(105px,1fr))", gap: 6, marginTop: 6, fontSize: T.small, color: C.inkMuted }}>
-                <div>Aportado<br /><b style={{ fontFamily: MONO, color: C.ink, fontSize: T.sm }}>{pesos(p.aportado)}</b></div>
-                <div>Devuelto<br /><b style={{ fontFamily: MONO, color: C.ink, fontSize: T.sm }}>{pesos(p.devuelto)}</b></div>
-                <div>Pendiente VP<br /><b data-fin-vp-pendiente style={{ fontFamily: MONO, fontSize: T.sm, color: p.pendiente > 0 ? C.warnText : C.okText }}>{pesos(p.pendiente)}</b></div>
-                <div>Deuda Mercado Público<br /><b style={{ fontFamily: MONO, color: C.inkMuted, fontSize: T.sm }}>{p.financiador_id ? pesos(deudaMP(p.financiador_id)) : "—"}</b></div>
-              </div>
-            </div>
-          ))}
-          <div style={{ fontSize: T.small, color: C.inkFaint, padding: "2px 0 6px", lineHeight: 1.5 }}>«Pendiente VP» es lo aportado a compras de Ventas privadas menos lo devuelto. La deuda de Mercado Público es el saldo de siempre (compras − pagos al financiador) y no incluye Ventas privadas: cada monto viene de un solo registro.</div>
+        {t.personas.length > 0 && <div data-fin-vp-personas style={{ fontSize: T.small, color: C.inkMuted, padding: "2px 0 8px", lineHeight: 1.5 }}>
+          Lo pendiente de cada persona ya está sumado en «Deuda a financiadores», arriba, con su desglose Mercado Público · Ventas privadas
+          ({t.personas.filter((p) => p.pendiente > 0).length} persona{t.personas.filter((p) => p.pendiente > 0).length === 1 ? "" : "s"} con saldo pendiente).
         </div>}
         {sinInf.length > 0 && <div style={{ fontSize: T.small, color: C.inkMuted }}>Con financiamiento sin informar: {sinInf.slice(0, 12).map((r, i) => <span key={r.venta_id}>{i ? ", " : ""}{onAbrirVenta ? <button type="button" data-fin-vp-abrir={r.folio} onClick={() => onAbrirVenta(r.venta_id)} style={{ background: "none", border: "none", color: C.tealDark, textDecoration: "underline", cursor: "pointer", padding: 0, fontSize: T.small }}>{r.folio}</button> : r.folio} ({pesos(r.sin_informar)})</span>)}{sinInf.length > 12 ? "…" : ""}</div>}
       </div>

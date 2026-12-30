@@ -170,7 +170,7 @@ export function PanelDashboard({ centroAcciones = null, franjaCanales, avisoCana
   const indicadoresClave=[
     {dato:"banco",etiqueta:resumen.baseEsBanco?"Saldo BancoEstado":"Caja registrada BFK",valor:fmt.money(resumen.baseEsBanco?resumen.saldoBancario:resumen.caja),tono:resumen.baseEsBanco?"neutro":"warn",nota:resumen.baseEsBanco?"Saldo esperado en la cuenta":"Sin saldo del banco registrado",onClick:()=>onNavigate&&onNavigate("banco",null)},
     {dato:"por_cobrar",etiqueta:"Facturas por cobrar",valor:fmt.money(resumen.facturasPorCobrar),nota:resumen.nValeVista?`+ ${fmt.money(resumen.valeVista)} en vale vista`:"Facturas vigentes",onClick:()=>onNavigate&&onNavigate("compras","cobro")},
-    {dato:"deuda_fin",etiqueta:"Deuda con financiadores",valor:fmt.money(resumen.deudaFinanciadores),tono:resumen.deudaFinanciadores>0?"danger":"ok",nota:"Devolución FIFO",onClick:()=>onNavigate&&onNavigate("financiamiento",null)},
+    {dato:"deuda_fin",etiqueta:"Deuda con financiadores",valor:fmt.money(resumen.deudaFinanciadores),tono:resumen.deudaFinanciadores>0?"danger":"ok",nota:"Mercado Público · devolución FIFO",onClick:()=>onNavigate&&onNavigate("financiamiento",null)},
     {dato:"proyectado",destacado:true,etiqueta:"Saldo proyectado",valor:fmt.money(resumen.saldoProyectado),tono:resumen.saldoProyectado>=0?"marca":"danger",nota:resumen.provisorio?"Provisorio · no es dinero disponible hoy":"No es dinero disponible hoy",onClick:()=>onNavigate&&onNavigate("finanzas",null)},
   ];
 
@@ -494,7 +494,7 @@ export function PanelDashboard({ centroAcciones = null, franjaCanales, avisoCana
             <Fila dato="por_facturar" signo="+" k="Ventas compradas sin facturar" v={r.ventasPorFacturar} nota="Monto de la OC aún sin factura: no es cuenta por cobrar hasta facturarla" />
             <Fila dato="vale_vista" signo="+" k="Vale vista / cheques pendientes" v={r.valeVista} tono={C.warnText} nota={r.nValeVista?`${r.nValeVista} documento${r.nValeVista>1?"s":""} entregado${r.nValeVista>1?"s":""} y aún sin depositar en el banco`:"Ninguno pendiente"} onClick={r.nValeVista?()=>onNavigate&&onNavigate("compras","vale_vista"):undefined} />
             <Fila dato="deuda_fin" signo="−" k="Deuda con financiadores" v={r.deudaFinanciadores} tono={C.dangerText}
-              nota={r.porFinanciador.map(f=>`${f.nombre.split(" ")[0]} ${f.saldo<0?"a favor de BFK ":""}${fmt.money(Math.abs(f.saldo))}`).join(" · ")} onClick={()=>onNavigate&&onNavigate("financiamiento",null)} />
+              nota={`Mercado Público: ${r.porFinanciador.map(f=>`${f.nombre.split(" ")[0]} ${f.saldo<0?"a favor de BFK ":""}${fmt.money(Math.abs(f.saldo))}`).join(" · ")||"sin deuda"}`} onClick={()=>onNavigate&&onNavigate("financiamiento",null)} />
             {/* Comisiones en tres estados (regla única, lib/calculos.js). Solo la primera es deuda exigible; las tres se descuentan
                 de la proyección, igual que antes (el total no cambia). */}
             {(()=>{ const det=(e)=>r.comisiones.detalle.filter(d=>d.estado===e).map(d=>`${d.vendedor.split(" ")[0]} ${MES[d.mes-1]}-${d.anio} ${fmt.money(d.deuda)}`).join(" · ");

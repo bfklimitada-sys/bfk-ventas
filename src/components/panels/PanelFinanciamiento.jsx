@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Field, Modal, Trazabilidad } from "../ui/Basicos";
 import { C, MONO, btnP, fmt, iMono, iStyle, btnMini } from "../../lib/theme";
 import { Ic, I } from "../ui/Iconos";
@@ -6,6 +6,7 @@ import { Seccion, Tarjeta, Badge, Monto, Pestanas, PanelPestana, BarraAcciones, 
 import { MEDIO_APORTE_SIN_BANCO } from "../../lib/mediosPago";
 
 import { hoyChile } from "../../lib/fechaChile";
+import { deudaPorFinanciador, desgloseDeuda, movimientosVP, ventasPendientesVP } from "../../lib/deudaFinanciadores";
 function FormAporte({ aporte, socios, onSave, onEliminar }) {
   const [socio,setSocio]=useState(aporte?.socio&&aporte.socio!=="Por asignar"?aporte.socio:"");
   const [tipo,setTipo]=useState(aporte?.tipo||"aporte");
@@ -55,7 +56,10 @@ function FormAporte({ aporte, socios, onSave, onEliminar }) {
   );
 }
 
-export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onAjustar, aportes, onGuardarAporte, onEliminarAporte, onAbonar, pagoFinSueltos, difsHistoricas, extraVP = null }) {
+// Deuda por financiador (30/12/2026): incluye Mercado Público y Ventas privadas, con su desglose. aportantesVP = vista
+// vp_fin_aportantes (solo lo que el usuario puede ver); cargarFinVP(persona) trae sus aportes y devoluciones al abrir la cartola.
+export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onAjustar, aportes, onGuardarAporte, onEliminarAporte, onAbonar, pagoFinSueltos, difsHistoricas, extraVP = null,
+  aportantesVP = [], ventasVP = [], cargarFinVP = null, onAbrirVenta = null }) {
   const [nuevoAporte,setNuevoAporte]=useState(false);
   const [editAporte,setEditAporte]=useState(null);
   const [selFin,setSelFin]=useState(null);
@@ -63,6 +67,20 @@ export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onA
   const [ajustando,setAjustando]=useState(null);
   const [verSolo,setVerSolo]=useState(null);
   const [pestana,setPestana]=useState("deuda");
+  const deuda=useMemo(()=>deudaPorFinanciador(financiadores,aportantesVP),[financiadores,aportantesVP]);
+  // Movimientos de Ventas privadas de la persona abierta (se leen solo al abrir su cartola).
+  const [finVP,setFinVP]=useState(null);
+  const filaSel=selFin!=null?deuda.filas.find(f=>f.clave===selFin)||null:null;
+  const conVP=!!filaSel&&(filaSel.vp!==0||filaSel.vpAportado>0);
+  useEffect(()=>{
+    if(!filaSel||!conVP||!cargarFinVP){setFinVP(null);return;}
+    let vivo=true; setFinVP({clave:filaSel.clave,estado:"cargando"});
+    cargarFinVP({financiadorId:filaSel.id,clave:filaSel.clave})
+      .then(r=>{ if(vivo) setFinVP({clave:filaSel.clave,estado:"ok",...r}); })
+      .catch(e=>{ if(vivo) setFinVP({clave:filaSel.clave,estado:"error",error:e?.message||String(e)}); });
+    return ()=>{vivo=false;};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[selFin,conVP,filaSel?.vp,filaSel?.vpAportado]);
 
   const cartola=(finId)=>{
     // Regla 3 (Fase 4B): la venta propia no genera deuda con el financiador; no entra en su cartola.
@@ -82,35 +100,55 @@ export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onA
     const ajustesF=(ajustes||[]).filter(a=>a.financiador_id===finId).map(a=>({
       tipo:"ajuste",fecha:a.fecha,oc:"—",monto:a.monto_ajuste||0,categoria:"Otro",detalle:a.motivo,creadoEn:a.creadoEn,creadoPor:a.creado_por,
     }));
-    return [...compras,...pagos,...sueltos,...ajustesF].sort((a,b)=>b.fecha>a.fecha?1:-1);
+    const vp=finVP&&finVP.estado==="ok"&&finVP.clave===selFin?movimientosVP({aportes:finVP.aportes,devoluciones:finVP.devoluciones,ventas:ventasVP}):[];
+    return [...compras,...pagos,...sueltos,...ajustesF,...vp].sort((a,b)=>b.fecha>a.fecha?1:-1);
   };
 
   if(selFin) {
     const fin=financiadores.find(f=>f.id===selFin);
+    const fila=filaSel||{clave:selFin,id:fin?.id,nombre:fin?.nombre,catalogo:!!fin,mp:Number(fin?.saldo_deuda)||0,vp:0,total:Number(fin?.saldo_deuda)||0};
     const movs=cartola(selFin);
+    const pendVP=finVP&&finVP.estado==="ok"&&finVP.clave===selFin?ventasPendientesVP({aportes:finVP.aportes,devoluciones:finVP.devoluciones,ventas:ventasVP}):[];
     return (
       <div>
         <button onClick={()=>setSelFin(null)} style={{background:"none",border:"none",color:C.tealDark,fontWeight:600,fontSize:13,cursor:"pointer",marginBottom:12,padding:0}}>← Volver</button>
         <div style={{background:`linear-gradient(135deg,${C.night},${C.nightSoft})`,borderRadius:16,padding:"18px 20px",marginBottom:16}}>
-          <div style={{fontSize:12,color:C.inkOnDark,marginBottom:4}}>{fin?.nombre}</div>
-          <div data-saldo-financiador={Number(fin?.saldo_deuda)||0} style={{fontFamily:MONO,fontWeight:700,fontSize:28,color:Number(fin?.saldo_deuda)<0?C.ok:C.danger,letterSpacing:-1}}>{fmt.money(Math.abs(Number(fin?.saldo_deuda)||0))}</div>
-          <div style={{fontSize:12,color:C.inkOnDark,marginTop:4}}>{fin?.tipo==="propio"?"Fondos propios (Cuenta BFK): no es deuda con un financiador":Number(fin?.saldo_deuda)<0?"Saldo a favor de BFK (se pagó más de lo adeudado)":"Deuda actual"} · calculada por la base desde compras, pagos y ajustes</div>
+          <div style={{fontSize:12,color:C.inkOnDark,marginBottom:4}}>{fila.nombre}</div>
+          <div data-saldo-financiador={fila.mp} data-deuda-total={fila.total} style={{fontFamily:MONO,fontWeight:700,fontSize:28,color:fila.total<0?C.ok:C.danger,letterSpacing:-1}}>{fmt.money(Math.abs(fila.total))}</div>
+          <div style={{fontSize:12,color:C.inkOnDark,marginTop:4}}>{fin?.tipo==="propio"?"Fondos propios (Cuenta BFK): no es deuda con un financiador":fila.total<0?"Saldo a favor de BFK (se pagó más de lo adeudado)":"Deuda actual"}{fila.vp!==0?" total":""} · calculada por la base desde compras, pagos, ajustes{fila.vp!==0||!fila.catalogo?" y aportes de ventas privadas":""}</div>
+          {(fila.vp!==0||!fila.catalogo)&&<div data-desglose-deuda style={{display:"flex",flexWrap:"wrap",gap:"4px 16px",marginTop:10,paddingTop:10,borderTop:"1px solid rgba(255,255,255,.14)",fontSize:12,color:C.inkOnDark}}>
+            <span>Mercado Público <b data-deuda-mp style={{fontFamily:MONO,color:"#fff"}}>{fila.mp<0?"a favor de BFK ":""}{fmt.money(Math.abs(fila.mp))}</b></span>
+            <span>Ventas privadas <b data-deuda-vp style={{fontFamily:MONO,color:"#fff"}}>{fmt.money(fila.vp)}</b></span>
+          </div>}
         </div>
         {(difsHistoricas||[]).filter(d=>d.entidad==="financiador"&&d.entidad_id===fin?.id).map(d=>(
           <div key={d.id} data-diferencia-financiador={fin?.id} style={{background:C.warnLight,borderRadius:8,padding:"9px 12px",marginBottom:10,fontSize:12,color:C.warnText,lineHeight:1.45,fontWeight:500}}>
             <Ic n="⚠"/> Corrección histórica pendiente de aprobación: se conserva el saldo guardado ({fmt.money(Number(d.valor_registrado))}); con los movimientos registrados sería {fmt.money(Number(d.valor_eventos))}. {d.causa}.
           </div>
         ))}
-        {fin?.tipo!=="propio"&&<>
-          <button onClick={()=>onAbonar&&onAbonar(fin?.id)} style={{...btnP(C.teal),marginBottom:8}}><Ic n="💸"/> Abonar a {fin?.nombre}</button>
-          <button onClick={()=>setAjustando(fin)} style={{...btnP(C.nightSoft),marginBottom:16}}>Ajustar saldo manualmente</button>
+        {fin&&fin.tipo!=="propio"&&<>
+          <button onClick={()=>onAbonar&&onAbonar(fin?.id)} style={{...btnP(C.teal),marginBottom:8}}><Ic n="💸"/> Abonar a {fin?.nombre}{fila.vp!==0?" · Mercado Público":""}</button>
+          <button onClick={()=>setAjustando(fin)} style={{...btnP(C.nightSoft),marginBottom:fila.vp!==0?8:16}}>Ajustar saldo{fila.vp!==0?" de Mercado Público":""} manualmente</button>
         </>}
+        {(fila.vp!==0||!fila.catalogo)&&<div data-devolucion-vp style={{background:C.paper,border:`1px solid ${C.border}`,borderRadius:12,padding:"10px 13px",marginBottom:16,fontSize:12,color:C.inkMuted,lineHeight:1.5}}>
+          <div style={{fontWeight:700,color:C.ink,fontSize:13,marginBottom:4}}>Devolver lo de Ventas privadas</div>
+          {fila.catalogo?"El abono de arriba se aplica a Mercado Público (FIFO). ":""}Lo aportado a ventas privadas se devuelve en cada orden de venta («Registrar devolución»), sin exceder lo pendiente.
+          {finVP?.clave===selFin&&finVP.estado==="cargando"&&<div style={{marginTop:6}}>Cargando ventas privadas…</div>}
+          {finVP?.clave===selFin&&finVP.estado==="error"&&<div style={{marginTop:6,color:C.dangerText}}>No se pudieron cargar los movimientos de ventas privadas: {finVP.error}</div>}
+          {pendVP.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:8}}>
+            {pendVP.map(v=><button key={v.ventaId} type="button" data-ir-venta-vp={v.folio} onClick={()=>onAbrirVenta&&onAbrirVenta(v.ventaId)} disabled={!onAbrirVenta}
+              style={{...btnMini("marca"),minHeight:36}}>{v.folio} · pendiente {fmt.money(v.pendiente)}</button>)}
+          </div>}
+        </div>}
 
         {(()=>{
           const compras=movs.filter(m=>m.tipo==="compra");
           const pagos=movs.filter(m=>m.tipo==="pago");
           const totalCompras=compras.reduce((s,m)=>s+m.monto,0);
           const totalPagos=pagos.reduce((s,m)=>s-m.monto,0); // los pagos se guardan en negativo
+          const hayVP=movs.some(m=>m.canal==="vp");
+          const parte=(lista,signo)=>{ const vp=lista.filter(m=>m.canal==="vp").reduce((s,m)=>s+signo*m.monto,0); const tot=lista.reduce((s,m)=>s+signo*m.monto,0);
+            return `Mercado Público ${fmt.money(tot-vp)} · Ventas privadas ${fmt.money(vp)}`; };
           return (
             <div style={{display:"flex",gap:8,marginBottom:16}}>
               <button onClick={()=>setVerSolo(v=>v==="compra"?null:"compra")}
@@ -118,14 +156,16 @@ export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onA
                   border:`1px solid ${verSolo==="compra"?C.info:C.border}`,borderRadius:12,padding:"11px 13px"}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.inkFaint,textTransform:"uppercase",marginBottom:4}}>Compras realizadas</div>
                 <div style={{fontFamily:MONO,fontWeight:700,fontSize:16,color:C.ink}}>{fmt.money(totalCompras)}</div>
-                <div style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{compras.length} compra{compras.length!==1?"s":""} · toca para ver{verSolo==="compra"?" (viendo)":""}</div>
+                {hayVP&&<div data-desglose-compras style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{parte(compras,1)}</div>}
+                <div style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{compras.length} {hayVP?(compras.length===1?"compra o aporte":"compras y aportes"):`compra${compras.length!==1?"s":""}`} · toca para ver{verSolo==="compra"?" (viendo)":""}</div>
               </button>
               <button onClick={()=>setVerSolo(v=>v==="pago"?null:"pago")}
                 style={{flex:1,textAlign:"left",cursor:"pointer",background:verSolo==="pago"?C.okLight:C.card,
                   border:`1px solid ${verSolo==="pago"?C.ok:C.border}`,borderRadius:12,padding:"11px 13px"}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.inkFaint,textTransform:"uppercase",marginBottom:4}}>Abonos realizados</div>
                 <div style={{fontFamily:MONO,fontWeight:700,fontSize:16,color:C.ok}}>{fmt.money(totalPagos)}</div>
-                <div style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{pagos.length} abono{pagos.length!==1?"s":""} · toca para ver{verSolo==="pago"?" (viendo)":""}</div>
+                {hayVP&&<div data-desglose-abonos style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{parte(pagos,-1)}</div>}
+                <div style={{fontSize:12,color:C.inkMuted,marginTop:2}}>{pagos.length} {hayVP?(pagos.length===1?"abono o devolución":"abonos y devoluciones"):`abono${pagos.length!==1?"s":""}`} · toca para ver{verSolo==="pago"?" (viendo)":""}</div>
               </button>
             </div>
           );
@@ -196,22 +236,22 @@ export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onA
       ]} />
       <PanelPestana visible={pestana==="deuda"} titulo="Deuda a financiadores">
       {/* ── 1. Deuda a financiadores ── */}
-      <Seccion nota="Toca un financiador para ver su cartola de movimientos. Las devoluciones se reparten por FIFO (OC más antigua primero).">
+      <Seccion nota="Incluye lo financiado en Mercado Público y en Ventas privadas. Toca un financiador para ver su cartola. En Mercado Público los abonos se reparten por FIFO (OC más antigua primero); en Ventas privadas la devolución se registra en cada orden de venta.">
       {(()=>{
-        const conDeuda=financiadores.filter(f=>Number(f.saldo_deuda)!==0);
-        const enCero=financiadores.filter(f=>Number(f.saldo_deuda)===0);
+        const {conDeuda,enCero}=deuda;
         return (<>
       {conDeuda.length===0&&<Tarjeta><span style={{fontSize:14,color:C.okText,fontWeight:600}}>✓ Sin deuda con financiadores</span></Tarjeta>}
       {conDeuda.map(f=>(
-        <Tarjeta key={f.id} onClick={()=>setSelFin(f.id)} padding="14px 16px">
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+        <Tarjeta key={f.clave} onClick={()=>setSelFin(f.clave)} padding="14px 16px">
+          <div data-deuda-financiador={f.id||f.nombre} data-deuda-total={f.total} data-deuda-mp={f.mp} data-deuda-vp={f.vp} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
             <div style={{minWidth:0}}>
               <div style={{fontWeight:700,fontSize:16,color:C.ink,lineHeight:1.25}}>{f.nombre}</div>
+              {f.vp!==0&&<div data-desglose-financiador style={{fontSize:12,color:C.inkMuted,marginTop:3,lineHeight:1.4}}>{desgloseDeuda(f,fmt.money)}</div>}
               <div style={{marginTop:6}}><Badge tono="neutro">Ver cartola <Ic n="chevR"/></Badge></div>
             </div>
             <div style={{textAlign:"right",flexShrink:0}}>
-              <div style={{fontSize:12,color:C.inkMuted,marginBottom:2}}>{Number(f.saldo_deuda)<0?"A favor de BFK":"Deuda actual"}</div>
-              <Monto tam="lg" tono={Number(f.saldo_deuda)>0?"danger":"ok"}>{fmt.money(Math.abs(Number(f.saldo_deuda)||0))}</Monto>
+              <div style={{fontSize:12,color:C.inkMuted,marginBottom:2}}>{f.total<0?"A favor de BFK":f.vp!==0?"Deuda total":"Deuda actual"}</div>
+              <Monto tam="lg" tono={f.total>0?"danger":"ok"}>{fmt.money(Math.abs(f.total))}</Monto>
             </div>
           </div>
         </Tarjeta>
@@ -223,10 +263,10 @@ export function PanelFinanciamiento({ financiadores, ocs, ajustes, perfiles, onA
             {verSinDeuda?"− Ocultar":"+"} {enCero.length} financiador{enCero.length>1?"es":""} sin deuda
           </button>
           {verSinDeuda&&enCero.map(f=>(
-            <Tarjeta key={f.id} onClick={()=>setSelFin(f.id)} padding="11px 14px" style={{background:C.paper,marginBottom:6}}>
+            <Tarjeta key={f.clave} onClick={()=>setSelFin(f.clave)} padding="11px 14px" style={{background:C.paper,marginBottom:6}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
                 <span style={{fontWeight:500,fontSize:14,color:C.inkMuted,minWidth:0,overflowWrap:"anywhere"}}>{f.nombre}</span>
-                <Monto tam="sm" tono="ok">{fmt.money(f.saldo_deuda)}</Monto>
+                <Monto tam="sm" tono="ok">{fmt.money(f.total)}</Monto>
               </div>
             </Tarjeta>
           ))}
